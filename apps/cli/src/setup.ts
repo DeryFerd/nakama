@@ -472,10 +472,19 @@ export function normalizeServerUrl(value: string): string {
 }
 
 export function parseConnectionArgs(argv = process.argv.slice(2)) {
+  let command: "login" | "logout" | undefined;
   let serverUrl: string | undefined;
 
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
+
+    // The command is a positional, so it may follow an option. Only the values
+    // the loop consumes below are skipped.
+    if (arg === "login" || arg === "logout") {
+      command = command ?? arg;
+
+      continue;
+    }
 
     if (arg !== "--server" && !arg.startsWith("--server=")) {
       continue;
@@ -494,9 +503,6 @@ export function parseConnectionArgs(argv = process.argv.slice(2)) {
 
     serverUrl = normalizeServerUrl(value);
   }
-
-  const command =
-    argv[0] === "login" || argv[0] === "logout" ? argv[0] : undefined;
 
   return { command, serverUrl } satisfies ParsedConnectionArgs;
 }

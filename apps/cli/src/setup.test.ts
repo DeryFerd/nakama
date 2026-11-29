@@ -231,6 +231,16 @@ test("server arguments reject insecure URLs and embedded credentials", () => {
   expect(() => parseConnectionArgs(["--server"])).toThrow();
 });
 
+test("the command is recognized after the server option", () => {
+  expect(
+    parseConnectionArgs(["--server", "https://example.com/", "login"])
+  ).toEqual({ command: "login", serverUrl: "https://example.com" });
+
+  expect(
+    parseConnectionArgs(["--server=https://example.com", "logout"])
+  ).toEqual({ command: "logout", serverUrl: "https://example.com" });
+});
+
 test("local logout rotates the persisted token through the CLI entrypoint", async () => {
   const originalToken = await loadLocalAuthToken("cli@nakama.internal");
   const configDir = process.env.NAKAMA_CONFIG_DIR;
