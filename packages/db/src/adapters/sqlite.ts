@@ -828,6 +828,9 @@ const AUDIT_MANUAL_PRUNE_MAX_CHUNKS = 25;
 /** How long claim rows block replays before prune (also caps table growth). */
 const NOTIFICATION_WEBHOOK_DELIVERY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Run history kept per automation; older rows are pruned when a run starts. */
+const MAX_AUTOMATION_RUNS_PER_AUTOMATION = 100;
+
 export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   const getManagedSecretStmt = db.prepare(
     "SELECT scope, name, source, encrypted_value, version FROM managed_secrets WHERE scope = ? AND name = ?"
@@ -1021,6 +1024,39 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       input = CASE WHEN ? = 'running' THEN input ELSE NULL END
     WHERE id = ?
   `);
+
+  const pruneAutomationRunStepsStmt = db.prepare(`
+    DELETE FROM automation_run_steps
+    WHERE run_id IN (
+      SELECT id FROM automation_runs
+      WHERE automation_id = ? AND status != 'running'
+        AND id NOT IN (
+          SELECT id FROM automation_runs
+          WHERE automation_id = ?
+          ORDER BY started_at DESC
+          LIMIT ?
+        )
+    )
+  `);
+
+  const pruneAutomationRunsStmt = db.prepare(`
+    DELETE FROM automation_runs
+    WHERE automation_id = ? AND status != 'running'
+      AND id NOT IN (
+        SELECT id FROM automation_runs
+        WHERE automation_id = ?
+        ORDER BY started_at DESC
+        LIMIT ?
+      )
+  `);
+
+  // FK cascade is off, so delete the steps of the rows about to go first.
+  const pruneAutomationRunsTransaction = db.transaction(
+    (automationId: string, keep: number) => {
+      pruneAutomationRunStepsStmt.run(automationId, automationId, keep);
+      pruneAutomationRunsStmt.run(automationId, automationId, keep);
+    }
+  );
 
   const listWorkflowsForOrgStmt = db.prepare<WorkflowRow, SQLQueryBindings[]>(
     "SELECT * FROM workflows WHERE org_id = ? ORDER BY updated_at DESC"
@@ -6455,6 +6491,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.progress ? JSON.stringify(record.progress) : null,
         record.source ?? null,
         record.input ?? null
+      );
+
+      pruneAutomationRunsTransaction(
+        record.automationId,
+        MAX_AUTOMATION_RUNS_PER_AUTOMATION
       );
     },
 
