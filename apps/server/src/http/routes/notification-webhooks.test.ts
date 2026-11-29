@@ -274,6 +274,24 @@ describe("notification webhook routes", () => {
     expect(response.status).toBe(401);
   });
 
+  test("rejects a request body over the size cap", async () => {
+    const { app } = await createApp();
+
+    const response = await app.fetch(
+      new Request("http://localhost:4310/v1/notify/dest_1", {
+        body: JSON.stringify({ body: "x".repeat(300 * 1024) }),
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "evt_route_large_1",
+          "X-API-Key": "secret_key",
+        },
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(413);
+  });
+
   test("does not leak an unexpected internal failure's message", async () => {
     const { app, databaseAdapter } = await createApp();
 
